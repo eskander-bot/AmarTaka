@@ -88,7 +88,11 @@ class _FinanceScreenState extends State<FinanceScreen> {
   }
   @override Widget build(BuildContext context){
     final rows=(_kind==null?_data.holdings:_data.ofKind(_kind!)).where((r)=>!widget.savingsOnly||isSaving(r));
-    return Scaffold(appBar:AppBar(title:Text(widget.savingsOnly?'সঞ্চয়':'সম্পদ ও দায়')),floatingActionButton:FloatingActionButton.extended(onPressed:_add,icon:const Icon(Icons.add),label:const Text('হিসাব যোগ')),body:_loading?const Center(child:CircularProgressIndicator()):_error!=null?Center(child:TextButton(onPressed:_load,child:Text('$_error আবার চেষ্টা করুন'))):RefreshIndicator(onRefresh:_load,child:ListView(padding:const EdgeInsets.fromLTRB(18,10,18,110),children:[
+    return Scaffold(appBar:AppBar(title:Text(widget.savingsOnly?'সঞ্চয়':'সম্পদ ও দায়')),floatingActionButton: FloatingActionButton(
+  onPressed: _add,
+  tooltip: 'হিসাব যোগ',
+  child: const Icon(Icons.add, size: 28),
+),body:_loading?const Center(child:CircularProgressIndicator()):_error!=null?Center(child:TextButton(onPressed:_load,child:Text('$_error আবার চেষ্টা করুন'))):RefreshIndicator(onRefresh:_load,child:ListView(padding:const EdgeInsets.fromLTRB(18,10,18,110),children:[
       _metric(widget.savingsOnly?'মোট সঞ্চয়':'নিট সম্পদ',widget.savingsOnly?_data.total('dps')+_data.total('fdr')+_data.total('certificate'):_data.netWorth,primary:true),
       Wrap(spacing:8,runSpacing:4,children:[Text('সম্পদ ${formatMinor(_data.assets)}'),Text('দায় ${formatMinor(_data.liabilities)}')]),
       const ExpansionTile(tilePadding:EdgeInsets.zero,title:Text('হিসাব কীভাবে হয়',style:TextStyle(fontSize:13)),children:[Padding(padding:EdgeInsets.only(bottom:16),child:Text('এখানে আপনার রাখা অ্যাকাউন্ট ও সম্পদের বর্তমান হিসাব। আয়–ব্যয়ের মোট ব্যালেন্স আবার যোগ হয় না। জমা/ট্রান্সফার ও ধার পরিশোধ দৈনিক আয়–ব্যয় বদলায় না। সঞ্চয়ে জমা মূলধন গণনা হয়; অনুমান করা লাভ নয়।',style:TextStyle(fontSize:12)))]),
