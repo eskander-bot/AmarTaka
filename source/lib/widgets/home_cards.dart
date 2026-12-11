@@ -161,7 +161,7 @@ class _DashboardBalanceCardState extends State<DashboardBalanceCard> {
           padding: const EdgeInsets.fromLTRB(20, 12, 12, 18),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              Expanded(child: Text('মোট ব্যালেন্স', style: TextStyle(color: soft, fontSize: 14))),
+              Expanded(child: Text('মাসের নিট আয়–ব্যয়', style: TextStyle(color: soft, fontSize: 14))),
               IconButton(
                 tooltip: _visible ? 'ব্যালেন্স আড়াল করুন' : 'ব্যালেন্স দেখুন',
                 onPressed: () => setState(() => _visible = !_visible),
@@ -172,7 +172,7 @@ class _DashboardBalanceCardState extends State<DashboardBalanceCard> {
             Padding(
               padding: const EdgeInsets.only(right: 8),
               child: Semantics(
-                label: _visible ? 'মোট ব্যালেন্স ${formatMinor(widget.balance)}' : 'ব্যালেন্স আড়াল করা আছে',
+                label: _visible ? 'মাসের নিট আয়–ব্যয় ${formatMinor(widget.balance)}' : 'ব্যালেন্স আড়াল করা আছে',
                 excludeSemantics: true,
                 child: FittedBox(
                   fit: BoxFit.scaleDown,

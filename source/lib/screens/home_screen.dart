@@ -32,18 +32,40 @@ class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key,this.loadData});
   @override State<HomeScreen> createState() => _HomeScreenState();
 }
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
+  DateTime _calendarMonth = DateTime(DateTime.now().year,DateTime.now().month);
   int _tab = 0; DateTime _month = DateTime(DateTime.now().year,DateTime.now().month);
   List<Txn> _all = []; List<Map<String,Object?>> _goals = []; List<Map<String,Object?>> _notes = [];
   int _quote = DateTime.now().day+DateTime.now().month*31;
   final _searchCtl = TextEditingController();
   void _widgetChanged(){if(widget.loadData==null)_load();}
-  @override void dispose() { LedgerWidget.changed.removeListener(_widgetChanged); _searchCtl.dispose(); super.dispose(); }
+  @override void dispose() { WidgetsBinding.instance.removeObserver(this); LedgerWidget.changed.removeListener(_widgetChanged); _searchCtl.dispose(); super.dispose(); }
   Portfolio _portfolio=const Portfolio(); String _profileName='';
   int? _budget; String _search = ''; TxnType? _kind;
   bool _loading = true,_busy = false; String? _error;
   int _request = 0;
-  @override void initState() { super.initState(); LedgerWidget.changed.addListener(_widgetChanged); _load(); }
+  @override void initState() { super.initState(); WidgetsBinding.instance.addObserver(this); LedgerWidget.changed.addListener(_widgetChanged); _load(); }
+  @override void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    final now = DateTime.now();
+    final current = DateTime(now.year,now.month);
+    if (current != _calendarMonth) {
+      setState(() { _calendarMonth = current; _month = current; });
+    }
+    _load();
+  }
+  DateTime get _periodEnd {
+    final now = DateTime.now();
+    if (_month.year == now.year && _month.month == now.month) {
+      return DateTime(now.year,now.month,now.day);
+    }
+    return DateTime(_month.year,_month.month+1,0);
+  }
+  List<Txn> get _periodWeek => _monthly.where((t) {
+    final date = DateTime(t.date.year,t.date.month,t.date.day);
+    return !date.isBefore(_periodEnd.subtract(const Duration(days:6))) &&
+        !date.isAfter(_periodEnd);
+  }).toList();
   Future<void> _load() async {
     final request = ++_request;
     try {
@@ -79,7 +101,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _monthPicker() {
     final cs = Theme.of(context).colorScheme;
     Widget arrow(String tip,IconData icon,int step) => IconButton.filledTonal(tooltip:tip,style:IconButton.styleFrom(backgroundColor:cs.surface,side:BorderSide(color:cs.outlineVariant)),onPressed:() { setState(() => _month = DateTime(_month.year,_month.month+step)); _load(); },icon:Icon(icon,size:20));
-    return Padding(padding:const EdgeInsets.symmetric(vertical:14),child:Row(children:[arrow('আগের মাস',Icons.chevron_left,-1),Expanded(child:Text(monthLabel(_month),textAlign:TextAlign.center,style:Theme.of(context).textTheme.titleMedium)),arrow('পরের মাস',Icons.chevron_right,1)]));
+    return Padding(padding:const EdgeInsets.symmetric(vertical:14),child:Row(children:[arrow('আগের মাস',Icons.chevron_left,-1),Expanded(child:Column(children:[Text(monthLabel(_month),textAlign:TextAlign.center,style:Theme.of(context).textTheme.titleMedium),if (_month.year != DateTime.now().year || _month.month != DateTime.now().month) TextButton(onPressed:() { final now=DateTime.now(); setState(() => _month=DateTime(now.year,now.month)); _load(); },child:const Text('চলতি মাস'))])),arrow('পরের মাস',Icons.chevron_right,1)]));
   }
   static const _quotes = [
     'ছোট ছোট সঞ্চয়ই একদিন বড় সুরক্ষা হয়ে ওঠে।',
@@ -132,21 +154,22 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _financeLink()=>Card(child:ListTile(leading:const JewelIcon(icon:Icons.account_balance_wallet_rounded,color:Color(0xFF10B981)),title:const Text('সম্পদ ও দায়'),subtitle:Text('নিট সম্পদ ${formatMinor(_portfolio.netWorth)}'),trailing:const Icon(Icons.chevron_right),onTap:_finance));
   List<Widget> _dashboard() {
     final income = _sum(_monthly,TxnType.income),expense = _sum(_monthly,TxnType.expense);
-    final balance = _sum(_all,TxnType.income)-_sum(_all,TxnType.expense);
+    final balance = income-expense;
     final now = DateTime.now();
-    final todayExpense = _sum(_all.where((t) => t.date.year == now.year && t.date.month == now.month && t.date.day == now.day),TxnType.expense);
+    final periodEnd = _periodEnd;
+    final todayExpense = _sum(_monthly.where((t) => t.date.day == periodEnd.day),TxnType.expense);
     final isCurrent = _month.year == now.year && _month.month == now.month;
     final days = isCurrent ? now.day : _month.isAfter(now) ? 1 : DateTime(_month.year,_month.month+1,0).day;
     final cs = Theme.of(context).colorScheme;
     final tiles = [
-      StatTile(icon:Icons.today_outlined,color:AppColors.expenseFor(context),value:formatMinor(todayExpense),label:'আজকের খরচ'),
+      StatTile(icon:Icons.today_outlined,color:AppColors.expenseFor(context),value:formatMinor(todayExpense),label:isCurrent?'আজকের খরচ':'মাসের শেষ দিনের খরচ'),
       StatTile(icon:Icons.insights_outlined,color:cs.primary,value:formatMinor(expense ~/ days),label:'দৈনিক গড়'),
-      StatTile(icon:Icons.receipt_long_outlined,color:const Color(0xFF6366F1),value:toBangla('${_monthly.length}'),label:'মোট লেনদেন'),
+      StatTile(icon:Icons.receipt_long_outlined,color:const Color(0xFF6366F1),value:toBangla('${_monthly.length}'),label:'মাসের লেনদেন'),
     ];
     final big = MediaQuery.textScalerOf(context).scale(14) > 22;
     final week = List.generate(7,(i) {
-      final d = DateTime(now.year,now.month,now.day-6+i);
-      final rows = _all.where((t) => t.date.year == d.year && t.date.month == d.month && t.date.day == d.day);
+      final d = DateTime(periodEnd.year,periodEnd.month,periodEnd.day-6+i);
+      final rows = _periodWeek.where((t) => t.date.year == d.year && t.date.month == d.month && t.date.day == d.day);
       return DayTotals(_weekdayShort[d.weekday-1],_sum(rows,TxnType.income),_sum(rows,TxnType.expense));
     });
     final tileRow = big
@@ -162,10 +185,10 @@ class _HomeScreenState extends State<HomeScreen> {
       const SizedBox(height:12),
       FadeSlideIn(index:4,child:QuickAddRow(onIncome:() => _editTransaction(null,TxnType.income),onExpense:() => _editTransaction(null,TxnType.expense))),
       const SizedBox(height:8),
-      FadeSlideIn(index:5,child:WeekChartCard(title:'সাপ্তাহিক আয় বনাম ব্যয়',days:week)),
+      FadeSlideIn(index:5,child:WeekChartCard(title:'নির্বাচিত মাসের সাম্প্রতিক আয়–ব্যয়',days:week)),
       FadeSlideIn(index:6,child:_budgetCard()),
-      _heading('সাম্প্রতিক লেনদেন',action:TextButton(onPressed:() => setState(() => _tab = 1),child:const Text('সব দেখুন'))),
-      if (_monthly.isEmpty) _empty('এখনও কোনো লেনদেন নেই।\nনিচের + চেপে আয় বা ব্যয় যোগ করুন।',Icons.receipt_long_outlined),..._monthly.take(8).map(_transaction),
+      _heading('মাসের সাম্প্রতিক লেনদেন',action:TextButton(onPressed:() => setState(() => _tab = 1),child:const Text('সব দেখুন'))),
+      if (_monthly.isEmpty) _empty('এই মাসে কোনো লেনদেন নেই।\nনিচের + চেপে আয় বা ব্যয় যোগ করুন।',Icons.receipt_long_outlined),..._monthly.take(8).map(_transaction),
     ];
   }
   Widget _total(String title,int n,Color color) => Container(constraints:const BoxConstraints(minWidth:140),padding:const EdgeInsets.all(18),decoration:BoxDecoration(color:Theme.of(context).colorScheme.surface,borderRadius:BorderRadius.circular(18)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(title,style:TextStyle(color:color)),const SizedBox(height:6),Text(formatMinor(n),style:const TextStyle(fontWeight:FontWeight.bold,fontSize:18))]));
@@ -196,7 +219,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final expense = _sum(rows,TxnType.expense),income = _sum(rows,TxnType.income);
     return [_title('বিশ্লেষণ'),_monthPicker(),FinanceCharts(transactions:_all,month:_month),Card(child:Padding(padding:const EdgeInsets.all(18),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('সঞ্চয়ের হার: ${toBangla(FinanceMath.savingsRate(income,expense).toStringAsFixed(1))}%'),Text('হিসাবের স্কোর: ${toBangla("${FinanceMath.health(income:income,expense:expense,liquid:_portfolio.total('cash')+_portfolio.total('bank'),debt:_portfolio.liabilities,assets:_portfolio.assets)}")}/১০০'),const Text('নিজস্ব সূচক: সঞ্চয়ের হার ৪০, ৬ মাসের নগদ সুরক্ষা ৩৫, সম্পদের তুলনায় দায় ২৫। এটি কোনো ব্যাংকের credit score নয়।',style:TextStyle(fontSize:11))]))),_total('মাসের নিট আয়–ব্যয়',income-expense,AppColors.primary),_heading('কোথায় কত ব্যয়'),if (entries.isEmpty) _empty('ব্যয় যোগ করলে এখানে রিপোর্ট দেখাবে।',Icons.bar_chart),...entries.map((e) => Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('${categoryLabel(e.key)} • ${formatMinor(e.value)}'),const SizedBox(height:10),LinearProgressIndicator(value:e.value/expense,minHeight:9,borderRadius:BorderRadius.circular(6)),const SizedBox(height:5),Text('${toBangla((100*e.value/expense).toStringAsFixed(1))}%')])))),
       _heading('গত ৬ মাস'),...List.generate(6,(i) { final d = DateTime(_month.year,_month.month-5+i); final list = _all.where((t) => t.date.year == d.year && t.date.month == d.month); return Card(child:ListTile(title:Text(monthLabel(d)),subtitle:Text('আয় ${formatMinor(_sum(list,TxnType.income))}\nব্যয় ${formatMinor(_sum(list,TxnType.expense))}'),isThreeLine:true)); }),
-      _heading('গত ৭ দিনের ব্যয়'),...List.generate(7,(i) { final now = DateTime.now(); final d = DateTime(now.year,now.month,now.day-6+i); final list = _all.where((t) => t.date.year == d.year && t.date.month == d.month && t.date.day == d.day); return ListTile(title:Text(formatDate(d)),trailing:Text(formatMinor(_sum(list,TxnType.expense)))); }),
+      _heading('নির্বাচিত মাসের সাম্প্রতিক ব্যয়'),...List.generate(7,(i) { final end = _periodEnd; final d = DateTime(end.year,end.month,end.day-6+i); if(d.month!=_month.month || d.year!=_month.year)return const SizedBox.shrink(); final list = _monthly.where((t) => t.date.year == d.year && t.date.month == d.month && t.date.day == d.day); return ListTile(title:Text(formatDate(d)),trailing:Text(formatMinor(_sum(list,TxnType.expense)))); }),
     ];
   }
   @override Widget build(BuildContext context) {
