@@ -137,14 +137,23 @@ class PortfolioStore {
       await DbHelper.checkAccounts(txn);return id;
     });
   }
-  Future<void> delete(int id) async=>database.transaction((txn) async {
-    if((await txn.query('account_movements',where:'account_id=? OR target_id=?',whereArgs:[id,id],limit:1)).isNotEmpty)throw const FormatException('এই অ্যাকাউন্টে লেনদেন আছে। ইতিহাসসহ অ্যাকাউন্ট রাখুন।');
-    for(final table in ['transactions','quick_entries','recurring']) {
-      if((await txn.query(table,where:'account_id=?',whereArgs:[id],limit:1)).isNotEmpty) throw const FormatException('অ্যাকাউন্টটি লেনদেন বা শর্টকাটে ব্যবহৃত হচ্ছে।');
+  Future<void> delete(int id,{bool detachTransactions=false}) async=>database.transaction((txn) async {
+    if((await txn.query('account_movements',where:'account_id=? OR target_id=?',whereArgs:[id,id],limit:1)).isNotEmpty)throw const FormatException('আগে এই অ্যাকাউন্টের ইতিহাস থেকে জমা/উত্তোলন/ট্রান্সফার মুছুন।');
+    for(final table in ['quick_entries','recurring',if(!detachTransactions)'transactions']) {
+      if((await txn.query(table,where:'account_id=?',whereArgs:[id],limit:1)).isNotEmpty) throw const FormatException('অ্যাকাউন্টটি আয়–ব্যয়, দ্রুত এন্ট্রি বা মাসিক নিয়মে ব্যবহৃত হচ্ছে। সংশ্লিষ্ট এন্ট্রির অ্যাকাউন্ট বদলান বা নিয়মটি মুছুন।');
     }
+    if(detachTransactions)await txn.update('transactions',{'account_id':null},where:'account_id=?',whereArgs:[id]);
     await txn.delete('loan_payments',where:'loan_id=?',whereArgs:[id]);
     await txn.delete('holdings',where:'id=?',whereArgs:[id]);
   });
+  Future<void> deleteMovement(int id) async {
+    await database.transaction((txn) async {
+      final count=await txn.delete('account_movements',where:'id=?',whereArgs:[id]);
+      if(count!=1)throw const FormatException('লেনদেনটি আর পাওয়া যাচ্ছে না।');
+      // A transfer reversal affects both accounts. Roll back if either is invalid.
+      await DbHelper.checkAccounts(txn);
+    });
+  }
   Future<void> move(Record record) async {
     final m=FinanceValidation.movement(record);
     await database.transaction((txn) async {

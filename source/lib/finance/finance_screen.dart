@@ -29,14 +29,14 @@ class _FinanceScreenState extends State<FinanceScreen> {
   Future<void> _action(Record r,String action) async {
     final id=number(r,'id');
     if(action=='edit'){await _edit(field(r,'kind'),r);return;}
-    if(action=='delete' && await _confirm('এই রেকর্ড মুছে যাবে।'))await _run(() async=>(await PortfolioStore.open()).delete(id));
+    if(action=='delete' && await _confirm(isAccount(r)?'অ্যাকাউন্টটি মুছে যাবে। নিয়মিত আয়–ব্যয় ইতিহাসে থাকবে, তবে এই অ্যাকাউন্টের সংযোগ সরবে। জমা/উত্তোলন/ট্রান্সফার থাকলে আগে সেগুলো মুছতে হবে।':isLoan(r)?'ধারের রেকর্ড ও পরিশোধের ইতিহাস মুছে যাবে। আলাদাভাবে করা ব্যাংক/ক্যাশ উত্তোলন এতে মুছবে না।':'এই রেকর্ড মুছে যাবে।'))await _run(() async=>(await PortfolioStore.open()).delete(id,detachTransactions:isAccount(r)));
     if(action=='installment' && await _confirm('একটি মাসের কিস্তি জমা হয়েছে হিসেবে রাখবেন? ব্যাংক/ক্যাশ ব্যালেন্স নিজে আপডেট করবেন।'))await _run(() async=>(await PortfolioStore.open()).payInstallment(id));
     if(action=='repay') {
       final amount=await askAmount(context,'পরিশোধের পরিমাণ','বকেয়া ${formatMinor(_data.value(r))}');
       if(amount!=null)await _run(() async=>(await PortfolioStore.open()).repay(id,amount));
     }
     if(action=='movement' && mounted){await Navigator.push(context,MaterialPageRoute(builder:(_)=>MovementEditor(portfolio:_data,accountId:id)));if(mounted)await _load();}
-    if(action=='history' && mounted)await Navigator.push(context,MaterialPageRoute(builder:(_)=>AccountHistory(portfolio:_data,account:r)));
+    if(action=='history' && mounted){await Navigator.push(context,MaterialPageRoute(builder:(_)=>AccountHistory(portfolio:_data,account:r)));if(mounted)await _load();}
   }
   Widget _metric(String title,int amount,{bool primary=false})=>Card(color:primary?Theme.of(context).colorScheme.primaryContainer:null,child:Padding(padding:const EdgeInsets.all(18),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(title),const SizedBox(height:6),Text(formatMinor(amount),style:Theme.of(context).textTheme.headlineSmall)])));
   Widget _card(Record r) {
@@ -79,6 +79,7 @@ class _FinanceScreenState extends State<FinanceScreen> {
       ],
       if(field(r,'note').isNotEmpty)Padding(padding:const EdgeInsets.only(top:8),child:Text(field(r,'note'))),
       const SizedBox(height:6),Wrap(spacing:8,children:[
+        if(isAccount(r))TextButton.icon(onPressed:()=>_action(r,'history'),icon:const Icon(Icons.history),label:const Text('ইতিহাস')),
         if(isAccount(r))TextButton.icon(onPressed:()=>_action(r,'movement'),icon:const Icon(Icons.swap_horiz),label:const Text('লেনদেন')),
         if(kind=='dps' && number(r,'active')==1 && number(r,'months_paid')<FinanceMath.termMonths(r))TextButton(onPressed:()=>_action(r,'installment'),child:const Text('কিস্তি যোগ')),
         if(isLoan(r) && amount>0)TextButton(onPressed:()=>_action(r,'repay'),child:const Text('পরিশোধ যোগ')),
@@ -134,15 +135,50 @@ class _MovementEditorState extends State<MovementEditor> {
     TextFormField(controller:_note,maxLength:2000,maxLines:2,decoration:const InputDecoration(labelText:'নোট')),const SizedBox(height:20),FilledButton(onPressed:_busy?null:_save,child:Text(_busy?'সংরক্ষণ হচ্ছে…':'সংরক্ষণ')),
   ])));
 }
-class AccountHistory extends StatelessWidget {
+Future<bool> removeAccountMovement(BuildContext context,Record movement) async {
+  final yes=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+    title:const Text('অ্যাকাউন্ট লেনদেন মুছবেন?'),
+    content:Text('${formatMinor(number(movement,'amount_minor'))} টাকার এই এন্ট্রি মুছে ব্যালেন্স পুনর্গণনা হবে। ট্রান্সফার হলে দুই অ্যাকাউন্টেই পরিবর্তন হবে। আলাদা ধার/পরিশোধের রেকর্ড এতে বদলাবে না।'),
+    actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('বাদ দিন')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('মুছুন'))],
+  ))??false;
+  if(!yes)return false;
+  try {
+    await (await PortfolioStore.open()).deleteMovement(number(movement,'id'));
+    return true;
+  } catch(e) {
+    if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e is FormatException?e.message:'মোছা যায়নি। আবার চেষ্টা করুন।')));
+    return false;
+  }
+}
+
+class AccountHistory extends StatefulWidget {
   final Portfolio portfolio;final Record account;
   const AccountHistory({super.key,required this.portfolio,required this.account});
+  @override State<AccountHistory> createState()=>_AccountHistoryState();
+}
+class _AccountHistoryState extends State<AccountHistory> {
+  late Portfolio _portfolio;
+  bool _busy=false;
+  @override void initState(){super.initState();_portfolio=widget.portfolio;}
+  Future<void> _delete(Record m) async {
+    if(_busy)return;
+    setState(()=>_busy=true);
+    try {
+      if(await removeAccountMovement(context,m)) {
+        final updated=await (await PortfolioStore.open()).read();
+        if(mounted)setState(()=>_portfolio=updated);
+      }
+    } catch(_) {
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('হিসাব আবার খুলে দেখুন।')));
+    } finally {if(mounted)setState(()=>_busy=false);}
+  }
   @override Widget build(BuildContext context){
+    final account=widget.account,portfolio=_portfolio;
     final linked=portfolio.transactions.where((t)=>t['account_id']==account['id']).map((t)=><String,Object?>{...t,'linked':true});
     final rows=[...portfolio.movements.where((m)=>m['account_id']==account['id']||m['target_id']==account['id']),...linked]..sort((a,b)=>field(b,'date').compareTo(field(a,'date')));
-    return Scaffold(appBar:AppBar(title:Text(field(account,'title'))),body:ListView(padding:const EdgeInsets.all(18),children:[Text('বর্তমান ব্যালেন্স ${formatMinor(portfolio.balance(account))}',style:Theme.of(context).textTheme.titleLarge),Text('শুরুর ব্যালেন্স ${formatMinor(number(account,'amount_minor'))}'),const Text('আয়–ব্যয় সংশোধন করুন ইতিহাস ট্যাবে। ব্যালেন্স সমন্বয় / ট্রান্সফার সংশোধনে বিপরীত এন্ট্রি দিন।'),if(rows.isEmpty)const Padding(padding:EdgeInsets.all(24),child:Text('কোনো লেনদেন নেই।')),...rows.map((m){
+    return Scaffold(appBar:AppBar(title:Text(field(account,'title'))),body:ListView(padding:const EdgeInsets.all(18),children:[Text('বর্তমান ব্যালেন্স ${formatMinor(portfolio.balance(account))}',style:Theme.of(context).textTheme.titleLarge),Text('শুরুর ব্যালেন্স ${formatMinor(number(account,'amount_minor'))}'),const Text('আয়–ব্যয় সংশোধন করুন ইতিহাস ট্যাবে। ভুল জমা/উত্তোলন/ট্রান্সফার নিচের মুছুন বাটন দিয়ে সরাতে পারবেন।'),if(rows.isEmpty)const Padding(padding:EdgeInsets.all(24),child:Text('কোনো লেনদেন নেই।')),...rows.map((m){
       final incoming=m['target_id']==account['id']||m['type']=='deposit'||m['type']=='income';
-      return Card(child:ListTile(leading:Icon(incoming?Icons.south_west:Icons.north_east),title:Text('${incoming?'+':'−'} ${formatMinor(number(m,'amount_minor'))}'),subtitle:Text('${m['linked']==true?(incoming?'আয়':'ব্যয়'):m['type']=='transfer'?'ট্রান্সফার':incoming?'জমা':'উত্তোলন'} • ${formatDate(DateTime.parse(field(m,'date')))}\n${field(m,'note')}')));
+      return Card(child:ListTile(leading:Icon(incoming?Icons.south_west:Icons.north_east),title:Text('${incoming?'+':'−'} ${formatMinor(number(m,'amount_minor'))}'),subtitle:Text('${m['linked']==true?(incoming?'আয়':'ব্যয়'):m['type']=='transfer'?'ট্রান্সফার':incoming?'জমা':'উত্তোলন'} • ${formatDate(DateTime.parse(field(m,'date')))}\n${field(m,'note')}'),trailing:m['linked']==true?null:IconButton(tooltip:'মুছুন',onPressed:_busy?null:()=>_delete(m),icon:const Icon(Icons.delete_outline))));
     })]));
   }
 }
