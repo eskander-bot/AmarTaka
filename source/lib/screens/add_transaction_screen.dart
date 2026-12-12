@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'categories_screen.dart';
 import 'dart:ui' as ui;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -82,6 +83,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     SegmentedButton<TxnType>(segments:const [ButtonSegment(value:TxnType.expense,label:Text('ব্যয়')),ButtonSegment(value:TxnType.income,label:Text('আয়'))],selected:{_type},onSelectionChanged:_saving ? null : (s) { setState(() { _type = s.first; _category = null; }); _loadCategories(); }),const SizedBox(height:24),
     TextFormField(controller:_amount,enabled:!_saving,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'টাকার পরিমাণ',prefixText:'৳ ',hintText:'যেমন: ১২৫.৫০'),validator:(s) => parseMoney(s ?? '') == null ? 'সঠিক পরিমাণ দিন (সর্বোচ্চ ২ ঘর পয়সা)।' : null),const SizedBox(height:18),
     if (_loading) const LinearProgressIndicator() else DropdownButtonFormField<String>(key:ValueKey('${_type.name}:$_category'),initialValue:_category,isExpanded:true,items:_categories.map((c) => DropdownMenuItem(value:c,child:Text(categoryLabel(c)))).toList(),onChanged:_saving ? null : (c) => setState(() => _category = c),decoration:const InputDecoration(labelText:'ক্যাটাগরি'),validator:(v) => v == null ? 'ক্যাটাগরি বাছুন' : null),
+    TextButton.icon(onPressed:_saving||_loading?null:()async{await Navigator.push(context,MaterialPageRoute(builder:(_)=>const CategoriesScreen()));if(mounted)await _loadCategories();},icon:const Icon(Icons.edit_outlined),label:const Text('ক্যাটাগরি সম্পাদনা / মুছুন')),
     Align(alignment:Alignment.centerRight,child:TextButton.icon(onPressed:_saving || _loading ? null : _addCategory,icon:const Icon(Icons.add),label:const Text('নিজের ক্যাটাগরি'))),
     if(!_loading) Padding(padding:const EdgeInsets.only(bottom:18),child:DropdownButtonFormField<int>(key:ValueKey(_account),initialValue:_account??0,isExpanded:true,decoration:const InputDecoration(labelText:'অ্যাকাউন্ট'),items:[const DropdownMenuItem<int>(value:0,child:Text('কোনো অ্যাকাউন্ট নয়')), ..._accounts.map((a)=>DropdownMenuItem<int>(value:a['id'] as int,child:Text(a['title'] as String)))],onChanged:_saving?null:(v)=>setState(()=>_account=v==0?null:v))),
     const Text('Cash, bKash, Nagad ও Bank অ্যাকাউন্ট তৈরি করুন: সেটিংস → সম্পদ ও দায়। পুরোনো লেনদেন অ্যাকাউন্টে যুক্ত করলে তার ব্যালেন্স বদলাবে।'),const SizedBox(height:12),

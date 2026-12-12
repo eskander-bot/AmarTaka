@@ -41,7 +41,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void _widgetChanged(){if(widget.loadData==null)_load();}
   @override void dispose() { WidgetsBinding.instance.removeObserver(this); LedgerWidget.changed.removeListener(_widgetChanged); _searchCtl.dispose(); super.dispose(); }
   Portfolio _portfolio=const Portfolio(); String _profileName='';
-  int? _budget; String _search = ''; TxnType? _kind;
+  int? _budget; String _search = ''; TxnType? _kind; bool _transfersOnly=false;
   bool _loading = true,_busy = false; String? _error;
   int _request = 0;
   @override void initState() { super.initState(); WidgetsBinding.instance.addObserver(this); LedgerWidget.changed.addListener(_widgetChanged); _load(); }
@@ -192,6 +192,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     ];
   }
   Widget _total(String title,int n,Color color) => Container(constraints:const BoxConstraints(minWidth:140),padding:const EdgeInsets.all(18),decoration:BoxDecoration(color:Theme.of(context).colorScheme.surface,borderRadius:BorderRadius.circular(18)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(title,style:TextStyle(color:color)),const SizedBox(height:6),Text(formatMinor(n),style:const TextStyle(fontWeight:FontWeight.bold,fontSize:18))]));
+  Future<void> _transfer() async {
+    try {
+      final p=await (await PortfolioStore.open()).read();
+      if(!mounted)return;
+      final accounts=p.holdings.where(isAccount).toList();
+      if(accounts.length<2){_message('সম্পদ ও দায়-এ আগে দুটি অ্যাকাউন্ট তৈরি করুন।');return;}
+      final source=await showModalBottomSheet<int>(context:context,builder:(ctx)=>SafeArea(child:ListView(shrinkWrap:true,children:[const ListTile(title:Text('কোন অ্যাকাউন্ট থেকে টাকা যাবে?')),...accounts.map((a)=>ListTile(title:Text(field(a,'title')),subtitle:Text(formatMinor(p.balance(a))),onTap:()=>Navigator.pop(ctx,number(a,'id'))))])));
+      if(source==null||!mounted)return;
+      await Navigator.push(context,MaterialPageRoute(builder:(_)=>MovementEditor(portfolio:p,accountId:source,initialType:'transfer')));
+      if(mounted)await _load();
+    } catch(_){_message('অ্যাকাউন্ট পড়া যায়নি। আবার চেষ্টা করুন।');}
+  }
   Future<void> _deleteMovement(Record m) async {
     if(_busy)return;
     setState(()=>_busy=true);
@@ -208,18 +220,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final accounts='${_accountName(m['account_id'])}${type=='transfer'?' → ${_accountName(m['target_id'])}':''}';
     return Card(child:ListTile(leading:const Icon(Icons.swap_horiz),
       title:Text('$label • ${formatMinor(number(m,'amount_minor'))}'),
-      subtitle:Text('$accounts • ${formatDate(DateTime.parse(field(m,'date')))}\n${field(m,'note')}'),
+      subtitle:Text('$accounts • ${formatDate(DateTime.parse(field(m,'date')))}\n${m['type']=='transfer'?'${_accountName(m['account_id'])}: −${formatMinor(number(m,'amount_minor'))}\n${_accountName(m['target_id'])}: +${formatMinor(number(m,'amount_minor'))}\n':''}${field(m,'note')}'),
       trailing:IconButton(tooltip:'অ্যাকাউন্ট লেনদেন মুছুন',onPressed:_busy?null:()=>_deleteMovement(m),icon:const Icon(Icons.delete_outline))));
   }
   List<Widget> _history() {
     final query = _search.toLowerCase();
-    final rows = _monthly.where((t) => (_kind == null || t.type == _kind) && '${categoryLabel(t.category)} ${t.category} ${t.note} ${moneyInput(t.amountMinor)}'.toLowerCase().contains(toEnglish(query))).toList();
+    final rows = _monthly.where((t) => !_transfersOnly && (_kind == null || t.type == _kind) && '${categoryLabel(t.category)} ${t.category} ${t.note} ${moneyInput(t.amountMinor)}'.toLowerCase().contains(toEnglish(query))).toList();
     final movements=_kind!=null?<Record>[]:_portfolio.movements.where((m){
       final date=DateTime.tryParse(field(m,'date'));
-      return date!=null && date.year==_month.year && date.month==_month.month &&
+      return date!=null && (!_transfersOnly || m['type']=='transfer') && date.year==_month.year && date.month==_month.month &&
         '${field(m,'note')} ${_accountName(m['account_id'])} ${_accountName(m['target_id'])} ${moneyInput(number(m,'amount_minor'))} ${m['type']=='deposit'?'জমা':m['type']=='withdraw'?'উত্তোলন':'ট্রান্সফার'}'.toLowerCase().contains(toEnglish(query));
     }).toList();
-    return [_title('ইতিহাস'),_monthPicker(),TextField(controller:_searchCtl,decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'ক্যাটাগরি, বিবরণ বা টাকা খুঁজুন'),onChanged:(v) => setState(() => _search = v)),const SizedBox(height:12),Wrap(spacing:8,children:[ChoiceChip(label:const Text('সব'),selected:_kind == null,onSelected:(_) => setState(() => _kind = null)),...TxnType.values.map((t) => ChoiceChip(label:Text(t == TxnType.income ? 'আয়' : 'ব্যয়'),selected:_kind == t,onSelected:(_) => setState(() => _kind = t)))]),const SizedBox(height:10),Text('${toBangla('${rows.length}')}টি আয়–ব্যয় • ${toBangla('${movements.length}')}টি অ্যাকাউন্ট লেনদেন'),if (rows.isEmpty && movements.isEmpty) _empty('কোনো লেনদেন পাওয়া যায়নি।',Icons.search_off),...List.generate(rows.length,(i)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[if(i==0 || formatDate(rows[i-1].date)!=formatDate(rows[i].date))Padding(padding:const EdgeInsets.only(top:14,bottom:5),child:Text(formatDate(rows[i].date),style:Theme.of(context).textTheme.titleSmall)),_transaction(rows[i])])),if(movements.isNotEmpty)...[_heading('অ্যাকাউন্টের জমা / উত্তোলন / ট্রান্সফার'),const Text('এগুলো ব্যালেন্স বদলায়; নিয়মিত আয়–ব্যয়ের মোটে যোগ হয় না।'),...movements.map(_movementCard)]];
+    return [_title('ইতিহাস'),_monthPicker(),OutlinedButton.icon(onPressed:_busy?null:_transfer,icon:const Icon(Icons.swap_horiz),label:const Text('অ্যাকাউন্টে ট্রান্সফার')), TextField(controller:_searchCtl,decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'ক্যাটাগরি, বিবরণ বা টাকা খুঁজুন'),onChanged:(v) => setState(() => _search = v)),const SizedBox(height:12),Wrap(spacing:8,children:[ChoiceChip(label:const Text('সব'),selected:_kind == null && !_transfersOnly,onSelected:(_) => setState(() { _kind = null; _transfersOnly=false; })),...TxnType.values.map((t) => ChoiceChip(label:Text(t == TxnType.income ? 'আয়' : 'ব্যয়'),selected:_kind == t && !_transfersOnly,onSelected:(_) => setState(() { _kind = t; _transfersOnly=false; }))),ChoiceChip(label:const Text('ট্রান্সফার'),selected:_transfersOnly,onSelected:(_) => setState(() { _kind=null; _transfersOnly=true; }))]),const SizedBox(height:10),Text('${toBangla('${rows.length}')}টি আয়–ব্যয় • ${toBangla('${movements.length}')}টি অ্যাকাউন্ট লেনদেন'),if (rows.isEmpty && movements.isEmpty) _empty('কোনো লেনদেন পাওয়া যায়নি।',Icons.search_off),...List.generate(rows.length,(i)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[if(i==0 || formatDate(rows[i-1].date)!=formatDate(rows[i].date))Padding(padding:const EdgeInsets.only(top:14,bottom:5),child:Text(formatDate(rows[i].date),style:Theme.of(context).textTheme.titleSmall)),_transaction(rows[i])])),if(movements.isNotEmpty)...[_heading('অ্যাকাউন্টের জমা / উত্তোলন / ট্রান্সফার'),const Text('এগুলো ব্যালেন্স বদলায়; নিয়মিত আয়–ব্যয়ের মোটে যোগ হয় না।'),...movements.map(_movementCard)]];
   }
   List<Widget> _budgetTab() => [
     _title('বাজেট'),

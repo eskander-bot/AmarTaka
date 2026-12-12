@@ -12,6 +12,7 @@ import '../services/reminders.dart';
 import '../utils/formatters.dart';
 import 'item_editor.dart';
 import 'features_screen.dart';
+import 'categories_screen.dart';
 import '../services/home_widget.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -105,6 +106,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
   @override Widget build(BuildContext context) => AbsorbPointer(absorbing:_busy,child:ListView(padding:const EdgeInsets.all(18),children:[
     if (_busy) const LinearProgressIndicator(),
+    Card(child:ListTile(leading:const Icon(Icons.category_outlined),title:const Text('ক্যাটাগরি পরিচালনা'),subtitle:const Text('আয়–ব্যয়ের ক্যাটাগরি সম্পাদনা / মুছুন'),onTap:()async{await Navigator.push(context,MaterialPageRoute(builder:(_)=>const CategoriesScreen()));await widget.onDataChanged();})),
     Card(child:ListTile(leading:const Icon(Icons.auto_awesome_outlined),title:const Text('আরও সুবিধা'),subtitle:const Text('দ্রুত এন্ট্রি, মাসিক আয়–ব্যয়, ধার ও PDF রিপোর্ট'),trailing:const Icon(Icons.chevron_right),onTap:()async{await Navigator.push(context,MaterialPageRoute(builder:(_)=>const FeaturesScreen()));await widget.onDataChanged();})),
     Card(child:ListTile(leading:const Icon(Icons.account_balance_wallet_outlined),title:const Text('সম্পদ ও দায়'),subtitle:const Text('ব্যাংক, ক্যাশ, DPS, FDR, বিনিয়োগ, ধার–দেনা'),trailing:const Icon(Icons.chevron_right),onTap:()async{await Navigator.push(context,MaterialPageRoute(builder:(_)=>const FinanceScreen()));await widget.onDataChanged();})),
     Card(child:ListTile(leading:const Icon(Icons.person_outline),title:const Text('আপনার নাম'),onTap:()=>_run(_profile))),

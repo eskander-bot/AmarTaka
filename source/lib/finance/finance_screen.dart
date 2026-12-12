@@ -35,7 +35,7 @@ class _FinanceScreenState extends State<FinanceScreen> {
       final amount=await askAmount(context,'পরিশোধের পরিমাণ','বকেয়া ${formatMinor(_data.value(r))}');
       if(amount!=null)await _run(() async=>(await PortfolioStore.open()).repay(id,amount));
     }
-    if(action=='movement' && mounted){await Navigator.push(context,MaterialPageRoute(builder:(_)=>MovementEditor(portfolio:_data,accountId:id)));if(mounted)await _load();}
+    if((action=='movement'||action=='transfer') && mounted){await Navigator.push(context,MaterialPageRoute(builder:(_)=>MovementEditor(portfolio:_data,accountId:id,initialType:action=='transfer'?'transfer':'deposit')));if(mounted)await _load();}
     if(action=='history' && mounted){await Navigator.push(context,MaterialPageRoute(builder:(_)=>AccountHistory(portfolio:_data,account:r)));if(mounted)await _load();}
   }
   Widget _metric(String title,int amount,{bool primary=false})=>Card(color:primary?Theme.of(context).colorScheme.primaryContainer:null,child:Padding(padding:const EdgeInsets.all(18),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(title),const SizedBox(height:6),Text(formatMinor(amount),style:Theme.of(context).textTheme.headlineSmall)])));
@@ -79,6 +79,7 @@ class _FinanceScreenState extends State<FinanceScreen> {
       ],
       if(field(r,'note').isNotEmpty)Padding(padding:const EdgeInsets.only(top:8),child:Text(field(r,'note'))),
       const SizedBox(height:6),Wrap(spacing:8,children:[
+        if(isAccount(r))TextButton.icon(onPressed:()=>_action(r,'transfer'),icon:const Icon(Icons.swap_horiz),label:const Text('ট্রান্সফার')),
         if(isAccount(r))TextButton.icon(onPressed:()=>_action(r,'history'),icon:const Icon(Icons.history),label:const Text('ইতিহাস')),
         if(isAccount(r))TextButton.icon(onPressed:()=>_action(r,'movement'),icon:const Icon(Icons.swap_horiz),label:const Text('লেনদেন')),
         if(kind=='dps' && number(r,'active')==1 && number(r,'months_paid')<FinanceMath.termMonths(r))TextButton(onPressed:()=>_action(r,'installment'),child:const Text('কিস্তি যোগ')),
@@ -112,13 +113,14 @@ Future<int?> askAmount(BuildContext context,String title,String hint) async {
 }
 
 class MovementEditor extends StatefulWidget {
-  final Portfolio portfolio;final int accountId;
-  const MovementEditor({super.key,required this.portfolio,required this.accountId});
+  final Portfolio portfolio;final int accountId;final String initialType;
+  const MovementEditor({super.key,required this.portfolio,required this.accountId,this.initialType='deposit'});
   @override State<MovementEditor> createState()=>_MovementEditorState();
 }
 class _MovementEditorState extends State<MovementEditor> {
   final _amount=TextEditingController(),_note=TextEditingController();final _form=GlobalKey<FormState>();
-  String _type='deposit';int? _target;bool _busy=false;DateTime _date=DateTime.now();
+  late String _type;int? _target;bool _busy=false;DateTime _date=DateTime.now();
+  @override void initState(){super.initState();_type=widget.initialType;}
   @override void dispose(){_amount.dispose();_note.dispose();super.dispose();}
   Future<void> _save() async {
     if(_busy || !_form.currentState!.validate())return;setState(()=>_busy=true);
@@ -127,10 +129,12 @@ class _MovementEditorState extends State<MovementEditor> {
     finally{if(mounted)setState(()=>_busy=false);}
   }
   @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('অ্যাকাউন্ট লেনদেন')),body:Form(key:_form,child:ListView(padding:const EdgeInsets.all(20),children:[
+    Text('যে অ্যাকাউন্ট থেকে: ${field(widget.portfolio.holdings.firstWhere((a)=>a['id']==widget.accountId),'title')}'),const SizedBox(height:12),
     const Text('এটি শুধু ব্যালেন্স সমন্বয় / ট্রান্সফার। আয় বা ব্যয় হলে নতুন লেনদেন ফর্মে অ্যাকাউন্ট বেছে লিখুন; একই টাকা এখানে আবার যোগ করবেন না।'),const SizedBox(height:20),
-    DropdownButtonFormField<String>(initialValue:_type,decoration:const InputDecoration(labelText:'লেনদেনের ধরন'),items:const [DropdownMenuItem(value:'deposit',child:Text('জমা')),DropdownMenuItem(value:'withdraw',child:Text('উত্তোলন')),DropdownMenuItem(value:'transfer',child:Text('অন্য অ্যাকাউন্টে ট্রান্সফার'))],onChanged:(v)=>setState(()=>_type=v!)),const SizedBox(height:16),
-    if(_type=='transfer')DropdownButtonFormField<int>(isExpanded:true,initialValue:_target,decoration:const InputDecoration(labelText:'যে অ্যাকাউন্টে যাবে'),items:widget.portfolio.holdings.where((a)=>isAccount(a)&&a['id']!=widget.accountId).map((a)=>DropdownMenuItem(value:number(a,'id'),child:Text(field(a,'title')))).toList(),validator:(v)=>v==null?'একটি অ্যাকাউন্ট দিন':null,onChanged:(v)=>setState(()=>_target=v)),
-    const SizedBox(height:16),TextFormField(controller:_amount,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'পরিমাণ (টাকা)'),validator:(v)=>parseMoney(v??'')==null?'সঠিক পরিমাণ দিন':null),
+    DropdownButtonFormField<String>(initialValue:_type,decoration:const InputDecoration(labelText:'লেনদেনের ধরন'),items:const [DropdownMenuItem(value:'deposit',child:Text('জমা')),DropdownMenuItem(value:'withdraw',child:Text('উত্তোলন')),DropdownMenuItem(value:'transfer',child:Text('অন্য অ্যাকাউন্টে ট্রান্সফার'))],onChanged:_busy?null:(v)=>setState(()=>_type=v!)),const SizedBox(height:16),
+    if(_type=='transfer')DropdownButtonFormField<int>(isExpanded:true,initialValue:_target,decoration:const InputDecoration(labelText:'যে অ্যাকাউন্টে যাবে'),items:widget.portfolio.holdings.where((a)=>isAccount(a)&&a['id']!=widget.accountId).map((a)=>DropdownMenuItem(value:number(a,'id'),child:Text(field(a,'title')))).toList(),validator:(v)=>v==null?'একটি অ্যাকাউন্ট দিন':null,onChanged:_busy?null:(v)=>setState(()=>_target=v)),
+    const SizedBox(height:16),TextFormField(controller:_amount,enabled:!_busy,onChanged:(_)=>setState((){}),keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'পরিমাণ (টাকা)'),validator:(v)=>parseMoney(v??'')==null?'সঠিক পরিমাণ দিন':null),
+    if(_type=='transfer' && _target!=null && parseMoney(_amount.text)!=null) Padding(padding:const EdgeInsets.symmetric(vertical:12),child:Text('${field(widget.portfolio.holdings.firstWhere((a)=>a['id']==widget.accountId),'title')}: −${formatMinor(parseMoney(_amount.text)!)}\n${field(widget.portfolio.holdings.firstWhere((a)=>a['id']==_target),'title')}: +${formatMinor(parseMoney(_amount.text)!)}\nএটি নতুন আয় বা খরচ নয়; মোট টাকা একই থাকবে।')),
     ListTile(contentPadding:EdgeInsets.zero,title:Text(formatDate(_date)),trailing:const Icon(Icons.calendar_month),onTap:()async{final d=await showDatePicker(context:context,initialDate:_date,firstDate:DateTime(1900),lastDate:DateTime.now());if(d!=null)setState(()=>_date=d);}),
     TextFormField(controller:_note,maxLength:2000,maxLines:2,decoration:const InputDecoration(labelText:'নোট')),const SizedBox(height:20),FilledButton(onPressed:_busy?null:_save,child:Text(_busy?'সংরক্ষণ হচ্ছে…':'সংরক্ষণ')),
   ])));
